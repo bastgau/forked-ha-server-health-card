@@ -2242,7 +2242,7 @@ class HaServerHealthCard extends HTMLElement {
 			return `<span class="section-summary" data-section-summary="${id}">${coreSummary}${this._summaryItem("OS", os, osState?.state === "on" ? "warning" : "")}</span>`;
 		}
 		if (id === "system") {
-			return `<span class="section-summary" data-section-summary="${id}">${[["CPU", "cpu"], [this._t("labels.memory"), "memory"], [this._t("labels.disk"), "disk"]].map(([label, key]) => {
+			return `<span class="section-summary" data-section-summary="${id}">${[["CPU", "cpu"], [this._t("labels.memory"), "memory"], [this._t("labels.disk"), "disk"]].filter(([, key]) => !this._forkHideMissing(this._entities[key])) /* FORK */.map(([label, key]) => {
 				const value = this._numericState(this._entities[key]);
 				return this._summaryItem(label, Number.isFinite(value) ? `${Math.round(value)}%` : this._t("common.notAvailable"), this._metricHealthLevel(key, value));
 			}).join("")}</span>`;
