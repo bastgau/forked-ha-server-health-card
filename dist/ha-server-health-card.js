@@ -6,7 +6,7 @@
  * License: MIT
  */
 
-const CARD_VERSION = "2026.12.5";
+const CARD_VERSION = "2026.12.5-forked"; // FORK
 
 /* ---------------------------------------------------------------------- */
 /*  Languages                                                             */
@@ -979,6 +979,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_sectionVisible(id) {
+		if (!this._forkSectionAvailable(id)) return false; // FORK: hide sections without data in manual mode
 		const keys = {
 			"home-assistant": "show_home_assistant", system: "show_system", network: "show_network",
 			storage: "show_storage", database: "show_database", "containers-apps": "show_containers_apps", updates: "show_updates", backups: "show_backups",
@@ -1041,6 +1042,7 @@ class HaServerHealthCard extends HTMLElement {
 		const registry = this._entityRegistry.length ? this._entityRegistry : Object.values(this._hass?.entities || {});
 		const states = this._hass?.states;
 		if (!states) return {};
+		if (this._forkManual()) return { networks: {}, disks: {} }; // FORK: no auto-discovery
 		const registrySource = this._entityRegistry.length ? this._entityRegistry : this._hass?.entities;
 		if (this._discoveryRegistry === registrySource && this._discoveryResult && (this._entityRegistry.length || this._discoveryStates === states)) return this._discoveryResult;
 		const result = { networks: {}, disks: {} };
@@ -1242,6 +1244,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_availableUpdates() {
+		const forkUpdates = this._forkAvailableUpdates(); if (forkUpdates) return forkUpdates; // FORK: updates filtered by device/entity
 		if (!this._hass?.states) return [];
 		const updates = Object.values(this._hass.states).filter((state) =>
 			state.entity_id.startsWith("update.") && state.state === "on"
@@ -1551,6 +1554,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	async _loadContainersApps() {
+		if (this._forkManual()) return; // FORK: HA only
 		if (this._containersAppsLoadPromise) return this._containersAppsLoadPromise;
 		this._containersAppsLoadPromise = (async () => {
 			if (!this._hass?.callWS || this._hass?.user?.is_admin !== true || this._config?.show_containers_apps === false) return;
@@ -1732,6 +1736,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	async _loadRecorderInfo() {
+		if (this._forkManual()) return; // FORK: HA only
 		if (!this._hass?.callWS || this._recorderInfo.loading) return;
 		if (this._recorderInfo.loadedAt && Date.now() - this._recorderInfo.loadedAt < 300000) return;
 		this._recorderInfo = { ...this._recorderInfo, loading: true };
@@ -1787,6 +1792,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	async _loadBackupManager() {
+		if (this._forkManual()) return; // FORK: HA only
 		if (!this._hass?.callWS || this._backupManager.loading) return;
 		if (this._hass?.user?.is_admin !== true) {
 			if (this._backupManager.backups.length || this._backupManager.agents.length || this._backupManager.error) {
@@ -2033,7 +2039,7 @@ class HaServerHealthCard extends HTMLElement {
 		} else if (this._config?.health_check_backup !== false && backup.failed) {
 			issues.push({ metric: "backup", section: "backups", level: "warning", label: this._t("labels.backupStatus"), value: this._t("labels.backupFailed") });
 		}
-		return issues;
+		return this._forkFilterHealthIssues(issues); // FORK: drop HA-only checks
 	}
 
 	_health() {
@@ -2128,7 +2134,7 @@ class HaServerHealthCard extends HTMLElement {
 		]);
 		if (id === "database") return JSON.stringify([this._stateSignature(e.database), this._databaseHistory7d.loadedAt, this._recorderInfo.loadedAt]);
 		if (id === "containers-apps") return JSON.stringify([this._containersApps.loadedAt,this._containerRecorderMetrics.loadedAt,...this._availableUpdates().map((state) => this._stateSignature(state.entity_id))]);
-		if (id === "storage") return JSON.stringify(Object.values(this._hass?.states || {}).filter((state) => /disk|swap/.test(state.entity_id)).map((state) => [state.entity_id, state.state, state.last_updated]));
+		if (id === "storage") return JSON.stringify([this._forkStorageSignature(), ...Object.values(this._hass?.states || {}).filter((state) => /disk|swap/.test(state.entity_id)).map((state) => [state.entity_id, state.state, state.last_updated])]); // FORK: storage_entities signature
 		if (id === "updates") return JSON.stringify([this._coreUpdateEntity(), ...this._availableUpdates().map((state) => this._stateSignature(state.entity_id))]);
 		if (id === "backups") return JSON.stringify([this._stateSignature(e.backupStatus), this._stateSignature(e.lastBackupSize), this._stateSignature(e.lastBackup), this._stateSignature(e.nextBackup), this._localePreferencesSignature(), this._backupManager.loadedAt]);
 		return "";
@@ -2322,7 +2328,7 @@ class HaServerHealthCard extends HTMLElement {
 				<div class="shell ${this._config.show_icon === false && this._config.show_header === false && !showHealthStatus ? "no-header-content" : ""}">
 					<header class="hero ${this._config.show_header === false ? "header-compact" : ""} ${this._config.show_icon === false && this._config.show_header === false ? "pill-only" : ""}">
 						<div class="hero-row ${this._config.show_icon === false ? "without-icon" : ""}">
-							${this._config.show_icon === false ? "" : `<div class="hero-icon"><ha-icon icon="mdi:home-assistant"></ha-icon></div>`}
+							${this._config.show_icon === false ? "" : `<div class="hero-icon"><ha-icon icon="${this._escape(this._config.icon || "mdi:home-assistant")}"></ha-icon></div>`}
 							${this._config.show_header === false ? "" : `<div class="hero-copy"><h2>${this._escape(title)}</h2><span>${this._escape(subtitle)}</span></div>`}
 						</div>
 					</header>
@@ -2528,6 +2534,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_optionalIntegrationTile(icon, label, value, entityId, path, tooltip) {
+		if (this._forkHideMissing(entityId)) return ""; // FORK: hide tiles without entity
 		const available = this._isValidEntityId(entityId) && this._state(entityId);
 		const interaction = available
 			? ` data-more-info="${this._escape(entityId)}"`
@@ -2645,6 +2652,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_miniGraphTile(icon, label, entityId, options = {}) {
+		if (this._forkHideMissing(entityId)) return ""; // FORK: hide tiles without entity
 		const state = this._state(entityId);
 		const recorderSeries = options.recorderMetric
 			? (this._containerRecorderMetrics.series?.[entityId] || [])
@@ -2731,6 +2739,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_systemMonitorDisks() {
+		if (this._forkManual() || this._forkStorageConfigured()) return this._forkStorageDisks(); // FORK: storage_entities
 		const discovered = this._discoverEntitiesFromRegistry();
 		const disks = Object.fromEntries(
 			Object.entries(discovered.disks || {}).map(([mount, values]) => [mount, { ...values }])
@@ -2824,6 +2833,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_diskLifetime() {
+		if (this._forkManual()) return null; // FORK: Supervisor only
 		const registry = this._entityRegistry.length ? this._entityRegistry : Object.values(this._hass?.entities || {});
 		const candidates = registry.filter((entry) => entry?.platform === "hassio" && entry.translation_key === "disk_life_time" && entry.entity_id?.startsWith("sensor.") && entry.disabled_by == null && !entry.hidden);
 		if (candidates.length !== 1) return null;
@@ -2898,6 +2908,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_updateMetadata(state) {
+		if (this._forkUpdatesFiltered()) return this._forkUpdateMetadata(state); // FORK
 		if (state.core_version_binary) return { category: "home-assistant", icon: "mdi:home-assistant", label: this._t("labels.updateGroupHomeAssistant") };
 		const deviceClass = String(state.attributes?.device_class || "").toLowerCase();
 		const entityId = state.entity_id.toLowerCase();
@@ -2982,6 +2993,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_renderUpdates(updates) {
+		if (this._forkUpdatesFiltered()) return this._forkRenderUpdates(updates); // FORK: groups by device
 		const groups = [
 			["home-assistant", this._t("labels.updateGroupHomeAssistant")],
 			["marketplace", this._t("labels.updateGroupMarketplace")],
@@ -4307,6 +4319,144 @@ class HaServerHealthCardEditor extends HTMLElement {
 	_escape(value) { return escapeHtml(value);
 	}
 }
+
+/* ---------------------------------------------------------------------- */
+/*  FORK (bastgau/forked-ha-server-health-card)                           */
+/*  Monitoring of any server through explicit entity overrides.          */
+/*  All fork logic lives here; the original code only calls these        */
+/*  methods through one-line hooks tagged with "FORK:".                  */
+/*                                                                        */
+/*  Options:                                                              */
+/*    auto_discovery: false   only configured entities are used, HA-only  */
+/*                            sections and health checks are disabled,    */
+/*                            anything not provided is not displayed      */
+/*    icon: mdi:server        header icon                                 */
+/*    storage_entities:       list of volumes (percent sensor), either    */
+/*                            "sensor.x" or { entity, name,               */
+/*                            used_entity, free_entity }                  */
+/*    updates_devices:        device ids whose update.* entities are      */
+/*                            shown (dynamic: Cup, System Bridge, ...)    */
+/*    updates_entities:       extra update.* entities                     */
+/* ---------------------------------------------------------------------- */
+const FORK_HA_ONLY_SECTIONS = ["home-assistant", "database", "containers-apps", "backups"];
+const FORK_MANUAL_HEALTH_METRICS = ["cpu", "memory", "disk", "updates"];
+const FORK_PLATFORM_ICONS = { cup_component: "mdi:docker", portainer: "mdi:docker", system_bridge: "mdi:desktop-tower-monitor" };
+
+const FORK_METHODS = {
+	_forkManual() {
+		return this._config?.auto_discovery === false;
+	},
+
+	_forkList(key) {
+		const value = this._config?.[key];
+		return Array.isArray(value) ? value : value ? [value] : [];
+	},
+
+	_forkHideMissing(entityId) {
+		return this._forkManual() && !entityId;
+	},
+
+	/* Sections ---------------------------------------------------------- */
+	_forkSectionAvailable(id) {
+		if (!this._forkManual()) return true;
+		if (FORK_HA_ONLY_SECTIONS.includes(id)) return false;
+		const e = this._entities || {};
+		if (id === "system") return Boolean(e.cpu || e.memory || e.disk || e.ipv4 || e.uptime || e.coreCpu || e.coreMemory || e.coreUptime);
+		if (id === "network") return Boolean(e.networkIn || e.networkOut);
+		if (id === "storage") return Object.keys(this._forkStorageDisks()).length > 0;
+		if (id === "updates") return this._forkUpdatesFiltered();
+		return true;
+	},
+
+	/* Storage ----------------------------------------------------------- */
+	_forkStorageConfigured() {
+		return this._forkList("storage_entities").length > 0;
+	},
+
+	_forkStorageDisks() {
+		const disks = {};
+		for (const item of this._forkList("storage_entities")) {
+			const entry = typeof item === "string" ? { entity: item } : item || {};
+			const percent = this._isValidEntityId(entry.entity) ? entry.entity : null;
+			const used = this._isValidEntityId(entry.used_entity) ? entry.used_entity : null;
+			const free = this._isValidEntityId(entry.free_entity) ? entry.free_entity : null;
+			if (!percent && !used && !free) continue;
+			const reference = percent || used || free;
+			const name = String(entry.name || this._state(reference)?.attributes?.friendly_name || reference);
+			disks[name] = { disk_use_percent: percent, disk_use: used, disk_free: free };
+		}
+		return disks;
+	},
+
+	_forkStorageSignature() {
+		return Object.values(this._forkStorageDisks()).flatMap((disk) => [disk.disk_use_percent, disk.disk_use, disk.disk_free].map((id) => this._stateSignature(id)));
+	},
+
+	/* Updates ----------------------------------------------------------- */
+	_forkUpdatesFiltered() {
+		return this._forkList("updates_devices").length > 0 || this._forkList("updates_entities").length > 0;
+	},
+
+	_forkRegistryEntry(entityId) {
+		return this._entityRegistry.find((entry) => entry.entity_id === entityId) || this._hass?.entities?.[entityId] || null;
+	},
+
+	_forkDeviceName(deviceId) {
+		const device = this._deviceRegistry.find((item) => item.id === deviceId) || this._hass?.devices?.[deviceId];
+		return device ? String(device.name_by_user || device.name || deviceId) : "";
+	},
+
+	/* Returns null to keep the original behaviour. */
+	_forkAvailableUpdates() {
+		if (!this._forkUpdatesFiltered()) return this._forkManual() ? [] : null;
+		if (!this._hass?.states) return [];
+		const devices = new Set(this._forkList("updates_devices").map(String));
+		const entities = new Set(this._forkList("updates_entities").map(String));
+		return Object.values(this._hass.states)
+			.filter((state) => state.entity_id.startsWith("update.") && state.state === "on")
+			.filter((state) => entities.has(state.entity_id) || devices.has(String(this._forkRegistryEntry(state.entity_id)?.device_id || "")))
+			.sort((a, b) => (a.attributes?.title || a.entity_id).localeCompare(b.attributes?.title || b.entity_id));
+	},
+
+	_forkUpdateMetadata(state) {
+		const entry = this._forkRegistryEntry(state.entity_id);
+		const platform = String(entry?.platform || "").toLowerCase();
+		if (platform === "cup_component" || platform === "portainer") return { category: "apps", icon: "mdi:docker", label: this._t("labels.container") };
+		if (String(state.attributes?.device_class || "").toLowerCase() === "firmware") return { category: "firmware", icon: "mdi:chip", label: this._t("labels.updateTypeFirmware") };
+		return { category: "others", icon: FORK_PLATFORM_ICONS[platform] || "mdi:package-up", label: this._t("labels.updateTypeApplication") };
+	},
+
+	_forkRenderUpdates(updates) {
+		const order = this._forkList("updates_devices").map(String);
+		const groups = new Map();
+		for (const state of updates) {
+			const entry = this._forkRegistryEntry(state.entity_id);
+			const deviceId = order.includes(String(entry?.device_id || "")) ? String(entry.device_id) : "";
+			if (!groups.has(deviceId)) groups.set(deviceId, []);
+			// Prefer the entity's own name (e.g. "linkace/linkace:latest") over the device-prefixed friendly name.
+			const title = state.attributes?.title || entry?.original_name;
+			groups.get(deviceId).push(title ? { ...state, attributes: { ...state.attributes, title } } : state);
+		}
+		const keys = [...groups.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : order.indexOf(a) - order.indexOf(b)));
+		const rows = updates.length ? keys.map((deviceId) => {
+			const items = groups.get(deviceId);
+			const label = deviceId ? this._forkDeviceName(deviceId) || this._t("labels.updateGroupOthers") : this._t("labels.updateGroupOthers");
+			return `<section class="update-group others"><div class="update-group-head"><strong>${this._escape(label)}</strong><span>${items.length}</span></div><div class="update-group-list">${items.map((state) => this._renderUpdateRow(state)).join("")}</div></section>`;
+		}).join("") : `<div class="empty"><ha-icon icon="mdi:check-circle"></ha-icon>${this._t("card.updatesUpToDate")}</div>`;
+		const updateLevel = this._healthLevelFor("updates", updates.length);
+		const badge = updates.length ? `<b class="badge update-badge ${updateLevel || "healthy"}">${updates.length} ${this._t("labels.available")}</b>` : "";
+		return this._renderSection("updates", "mdi:package-up", this._t("sections.updates"), `<div class="updates subsection-panel">${rows}</div>`, badge);
+	},
+
+	/* Health ------------------------------------------------------------ */
+	_forkFilterHealthIssues(issues) {
+		if (this._forkManual()) return issues.filter((issue) => FORK_MANUAL_HEALTH_METRICS.includes(issue.metric));
+		if (this._forkUpdatesFiltered()) return issues.filter((issue) => !["haCoreUpdate", "haOsUpdate"].includes(issue.metric));
+		return issues;
+	},
+};
+
+Object.assign(HaServerHealthCard.prototype, FORK_METHODS);
 
 /* ---------------------------------------------------------------------- */
 /*  Registration                                                          */
