@@ -23,10 +23,9 @@ grep -n "// FORK" dist/ha-server-health-card.js
 | `storage_entities` | list | Volumes shown in the Storage section. Each item is either an entity id (percentage sensor) or `{ entity, name, used_entity, free_entity }`. Also usable with `auto_discovery: true` to replace the System Monitor disks. |
 | `updates_devices` | list of device ids | Every `update.*` entity of these devices is shown, grouped by device. Dynamic: new entities (e.g. a new image detected by Cup) appear automatically. |
 | `updates_entities` | list of entity ids | Additional `update.*` entities. |
-| `temperature_entity` | entity id | CPU temperature tile in the System section. |
-| `load_average_entities` | list of 1–3 entity ids | Load average tile (1/5/15 min), values joined with ` / `. |
+| `temperature_entity` | entity id | Temperature tile with a 24 h graph, next to CPU and memory. |
+| `load_average_entities` | list of 1–3 entity ids | One 24 h graph tile per load average (1, 5 and 15 min). |
 | `fan_entity` | entity id | Fan tile (`switch`, `fan` or rpm sensor); non-numeric states use Home Assistant's translation. |
-| `load_graph_entity` | entity id | Extra 24 h mini-graph tile next to CPU and memory (e.g. load average 1 min). |
 | `availability_entity` | entity id | Server status (`online`/`on` = up; `offline`, `off`, `unavailable`… = down). Down → health is critical ("Server availability"). Without it, the server is considered down when every configured `cpu_entity`/`memory_entity` is unavailable. |
 
 ### Updates

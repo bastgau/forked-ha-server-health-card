@@ -2492,7 +2492,7 @@ class HaServerHealthCard extends HTMLElement {
 				<div class="instance-group-title">${this._escape(this._t("labels.host"))}</div>
 				<div class="resource-grid">${hostMetrics.map(([key, icon, label, tone]) => this._miniGraphTile(
 					icon, label, this._entities[key], { unit: "%", tone, decimals: 0, healthMetric: key, missingNavigate: "/config/integrations/integration/systemmonitor", missingTooltip: this._t("labels.systemMonitorUnavailable") },
-				)).join("")}${this._forkLoadGraphTile() /* FORK */}</div>
+				)).join("")}${this._forkGraphTiles() /* FORK */}</div>
 				<div class="system-info-grid">
 					${this._optionalIntegrationTile("mdi:ip-network", `${this._t("labels.ipv4")}${this._networkInterface() ? ` (${this._escape(this._networkInterface())})` : ""}`, this._formatEntity(this._entities.ipv4, { raw: true }), this._entities.ipv4, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
 					${this._optionalIntegrationTile("mdi:clock-outline", this._t("labels.uptime"), this._formatUptime(this._entities.uptime), this._entities.uptime, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
@@ -2601,7 +2601,7 @@ class HaServerHealthCard extends HTMLElement {
 		const entityIds = [...new Set([
 			this._entities.cpu, this._entities.memory, this._entities.disk, this._entities.database,
 			this._entities.coreCpu, this._entities.coreMemory, ...networkEntityIds,
-			this._config?.load_graph_entity, // FORK
+			...this._forkGraphEntities(), // FORK
 		].filter((id) => this._isValidEntityId(id)))];
 		if (!entityIds.length) return;
 		const key = entityIds.join("|");
@@ -4452,14 +4452,13 @@ const FORK_METHODS = {
 	},
 
 	/* Health ------------------------------------------------------------ */
-	/* System info tiles: temperature, load average, fan --------------- */
+	/* System tiles: temperature and load average graphs, fan info ---- */
 	_forkLabel(key) {
 		const fr = String(this._language() || "").toLowerCase().startsWith("fr");
 		return {
 			temperature: fr ? "Température" : "Temperature",
-			load: fr ? "Charge moyenne" : "Load average",
+			load: fr ? "Charge" : "Load",
 			fan: fr ? "Ventilateur" : "Fan",
-			load1: fr ? "Charge 1 min" : "Load 1 min",
 			availability: fr ? "Disponibilité du serveur" : "Server availability",
 			offline: fr ? "Hors ligne" : "Offline",
 		}[key];
@@ -4467,6 +4466,10 @@ const FORK_METHODS = {
 
 	_forkLoadEntities() {
 		return this._forkList("load_average_entities").slice(0, 3);
+	},
+
+	_forkGraphEntities() {
+		return [this._config?.temperature_entity, ...this._forkLoadEntities()].filter(Boolean);
 	},
 
 	_forkFormatState(entityId, decimals) {
@@ -4479,32 +4482,26 @@ const FORK_METHODS = {
 		return this._formatEntity(entityId, { decimals });
 	},
 
-	_forkSystemInfoValues() {
-		const values = [];
+	_forkGraphTiles() {
+		const tiles = [];
 		const temperature = this._config?.temperature_entity;
-		if (temperature) values.push([temperature, this._forkFormatState(temperature, 0)]);
+		if (temperature) tiles.push(this._miniGraphTile("mdi:thermometer", this._forkLabel("temperature"), temperature, { tone: "orange", decimals: 0 }));
 		const loads = this._forkLoadEntities();
-		if (loads.length) values.push([loads[0], loads.map((id) => this._forkFormatState(id, 2)).join(" / ")]);
+		const periods = ["1 min", "5 min", "15 min"];
+		loads.forEach((entityId, index) => {
+			const label = loads.length > 1 ? `${this._forkLabel("load")} ${periods[index]}` : this._forkLabel("load");
+			tiles.push(this._miniGraphTile("mdi:gauge", label, entityId, { tone: "green", decimals: 2 }));
+		});
+		return tiles.join("");
+	},
+
+	_forkSystemInfoValues() {
 		const fan = this._config?.fan_entity;
-		if (fan) values.push([fan, this._forkFormatState(fan, 0)]);
-		return values;
+		return fan ? [[fan, this._forkFormatState(fan, 0)]] : [];
 	},
 
 	_forkSystemInfoTiles() {
-		const icons = { temperature: "mdi:thermometer", load: "mdi:gauge", fan: "mdi:fan" };
-		const loads = this._forkLoadEntities();
-		const keys = { [this._config?.temperature_entity]: "temperature", [loads[0]]: "load", [this._config?.fan_entity]: "fan" };
-		return this._forkSystemInfoValues().map(([entityId, value]) => {
-			const key = keys[entityId];
-			const label = key === "load" && loads.length === 3 ? `${this._forkLabel("load")} (1/5/15 min)` : this._forkLabel(key);
-			return this._optionalIntegrationTile(icons[key], label, value, entityId, "/config/entities", label);
-		}).join("");
-	},
-
-	_forkLoadGraphTile() {
-		const entityId = this._config?.load_graph_entity;
-		if (!entityId) return "";
-		return this._miniGraphTile("mdi:gauge", this._forkLabel("load1"), entityId, { tone: "orange", decimals: 2 });
+		return this._forkSystemInfoValues().map(([entityId, value]) => this._optionalIntegrationTile("mdi:fan", this._forkLabel("fan"), value, entityId, "/config/entities", this._forkLabel("fan"))).join("");
 	},
 
 	/* Availability: a manual-mode server that stops reporting is critical */
