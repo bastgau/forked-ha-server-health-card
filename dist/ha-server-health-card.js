@@ -2103,6 +2103,7 @@ class HaServerHealthCard extends HTMLElement {
 			[this._entities.ipv4, this._formatEntity(this._entities.ipv4, { raw: true })],
 			[this._entities.uptime, this._formatUptime(this._entities.uptime)],
 			[coreUptime, this._formatUptime(coreUptime)],
+			...this._forkSystemInfoValues(), // FORK
 		]);
 		this.shadowRoot.querySelectorAll("[data-info-entity]").forEach((element) => {
 			const next = values.get(element.dataset.infoEntity);
@@ -2495,6 +2496,7 @@ class HaServerHealthCard extends HTMLElement {
 				<div class="system-info-grid">
 					${this._optionalIntegrationTile("mdi:ip-network", `${this._t("labels.ipv4")}${this._networkInterface() ? ` (${this._escape(this._networkInterface())})` : ""}`, this._formatEntity(this._entities.ipv4, { raw: true }), this._entities.ipv4, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
 					${this._optionalIntegrationTile("mdi:clock-outline", this._t("labels.uptime"), this._formatUptime(this._entities.uptime), this._entities.uptime, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
+					${this._forkSystemInfoTiles() /* FORK */}
 				</div>
 			</div>`;
 		const coreUptimeEntity = this._coreUptimeEntity();
@@ -4449,6 +4451,51 @@ const FORK_METHODS = {
 	},
 
 	/* Health ------------------------------------------------------------ */
+	/* System info tiles: temperature, load average, fan --------------- */
+	_forkLabel(key) {
+		const fr = String(this._language() || "").toLowerCase().startsWith("fr");
+		return {
+			temperature: fr ? "Température" : "Temperature",
+			load: fr ? "Charge moyenne" : "Load average",
+			fan: fr ? "Ventilateur" : "Fan",
+		}[key];
+	},
+
+	_forkLoadEntities() {
+		return this._forkList("load_average_entities").slice(0, 3);
+	},
+
+	_forkFormatState(entityId, decimals) {
+		const state = this._state(entityId);
+		if (!state) return this._t("common.notAvailable");
+		if (!Number.isFinite(Number.parseFloat(state.state)) && typeof this._hass?.formatEntityState === "function") {
+			return this._hass.formatEntityState(state);
+		}
+		return this._formatEntity(entityId, { decimals });
+	},
+
+	_forkSystemInfoValues() {
+		const values = [];
+		const temperature = this._config?.temperature_entity;
+		if (temperature) values.push([temperature, this._forkFormatState(temperature, 0)]);
+		const loads = this._forkLoadEntities();
+		if (loads.length) values.push([loads[0], loads.map((id) => this._forkFormatState(id, 2)).join(" / ")]);
+		const fan = this._config?.fan_entity;
+		if (fan) values.push([fan, this._forkFormatState(fan, 0)]);
+		return values;
+	},
+
+	_forkSystemInfoTiles() {
+		const icons = { temperature: "mdi:thermometer", load: "mdi:gauge", fan: "mdi:fan" };
+		const loads = this._forkLoadEntities();
+		const keys = { [this._config?.temperature_entity]: "temperature", [loads[0]]: "load", [this._config?.fan_entity]: "fan" };
+		return this._forkSystemInfoValues().map(([entityId, value]) => {
+			const key = keys[entityId];
+			const label = key === "load" && loads.length === 3 ? `${this._forkLabel("load")} (1/5/15 min)` : this._forkLabel(key);
+			return this._optionalIntegrationTile(icons[key], label, value, entityId, "/config/entities", label);
+		}).join("");
+	},
+
 	_forkFilterHealthIssues(issues) {
 		if (this._forkManual()) return issues.filter((issue) => FORK_MANUAL_HEALTH_METRICS.includes(issue.metric));
 		if (this._forkUpdatesFiltered()) return issues.filter((issue) => !["haCoreUpdate", "haOsUpdate"].includes(issue.metric));

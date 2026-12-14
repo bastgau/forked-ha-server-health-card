@@ -23,6 +23,9 @@ grep -n "// FORK" dist/ha-server-health-card.js
 | `storage_entities` | list | Volumes shown in the Storage section. Each item is either an entity id (percentage sensor) or `{ entity, name, used_entity, free_entity }`. Also usable with `auto_discovery: true` to replace the System Monitor disks. |
 | `updates_devices` | list of device ids | Every `update.*` entity of these devices is shown, grouped by device. Dynamic: new entities (e.g. a new image detected by Cup) appear automatically. |
 | `updates_entities` | list of entity ids | Additional `update.*` entities. |
+| `temperature_entity` | entity id | CPU temperature tile in the System section. |
+| `load_average_entities` | list of 1–3 entity ids | Load average tile (1/5/15 min), values joined with ` / `. |
+| `fan_entity` | entity id | Fan tile (`switch`, `fan` or rpm sensor); non-numeric states use Home Assistant's translation. |
 
 ### Updates
 
@@ -47,6 +50,11 @@ cpu_entity: sensor.informatique_gmktec_load
 memory_entity: sensor.informatique_gmktec_memory_usage
 disk_entity: sensor.informatique_gmktec_space_used
 uptime_entity: sensor.informatique_gmktec_boot_time
+temperature_entity: sensor.informatique_gmktec_cpu_temperature
+load_average_entities:
+  - sensor.informatique_gmktec_load_average_1_min
+  - sensor.informatique_gmktec_load_average_5_min
+  - sensor.informatique_gmktec_load_average_15_min
 network_in_entity: sensor.informatique_gmktec_network_download_rate
 network_out_entity: sensor.informatique_gmktec_network_upload_rate
 storage_entities:
