@@ -26,7 +26,7 @@ grep -n "// FORK" dist/ha-server-health-card.js
 | `temperature_entity` | entity id | Temperature tile with a 24 h graph, next to CPU and memory. |
 | `load_average_entities` | list of 1–3 entity ids | One 24 h graph tile per load average (1, 5 and 15 min). |
 | `fan_entity` | entity id | Fan tile (`switch`, `fan` or rpm sensor); non-numeric states use Home Assistant's translation. |
-| `availability_entity` | entity id | Server status (`online`/`on` = up; `offline`, `off`, `unavailable`… = down). Down → health is critical ("Server availability"). Without it, the server is considered down when every configured `cpu_entity`/`memory_entity` is unavailable. |
+| `availability_entity` | entity id | Server status (`online`/`on` = up; `offline`, `off`, `unavailable`… = down). Down → health is critical ("Server availability"). Without it, the server is considered down when every configured `cpu_entity`/`memory_entity` is unavailable. While down, every section is hidden and only the unfolded alert is shown; the card comes back by itself. |
 
 ### Updates
 

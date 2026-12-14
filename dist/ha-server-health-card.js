@@ -2179,6 +2179,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_refreshHero() {
+		if (this._forkOfflineChanged()) { this._render(); return; } // FORK: offline hides every section
 		const health = this._health();
 		const panel = this.shadowRoot.querySelector(".health-panel");
 		const shouldShow = this._healthStatusVisible(health);
@@ -4363,6 +4364,10 @@ const FORK_METHODS = {
 	_forkSectionAvailable(id) {
 		if (!this._forkManual()) return true;
 		if (FORK_HA_ONLY_SECTIONS.includes(id)) return false;
+		const offline = this._forkOffline();
+		if (offline !== this._forkRenderedOffline) this._healthDetailsOpen = offline; // show the alert unfolded while offline
+		this._forkRenderedOffline = offline;
+		if (offline) return false;
 		const e = this._entities || {};
 		if (id === "system") return Boolean(e.cpu || e.memory || e.disk || e.ipv4 || e.uptime || e.coreCpu || e.coreMemory || e.coreUptime);
 		if (id === "network") return Boolean(e.networkIn || e.networkOut);
@@ -4518,6 +4523,11 @@ const FORK_METHODS = {
 		}
 		const watched = [this._config?.cpu_entity, this._config?.memory_entity].filter(Boolean);
 		return watched.length > 0 && watched.every(isDown);
+	},
+
+	_forkOfflineChanged() {
+		if (!this._forkManual() || this._forkRenderedOffline === undefined) return false;
+		return this._forkOffline() !== this._forkRenderedOffline;
 	},
 
 	_forkFilterHealthIssues(issues) {
