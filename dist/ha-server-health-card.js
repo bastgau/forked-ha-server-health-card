@@ -2492,7 +2492,7 @@ class HaServerHealthCard extends HTMLElement {
 				<div class="instance-group-title">${this._escape(this._t("labels.host"))}</div>
 				<div class="resource-grid">${hostMetrics.map(([key, icon, label, tone]) => this._miniGraphTile(
 					icon, label, this._entities[key], { unit: "%", tone, decimals: 0, healthMetric: key, missingNavigate: "/config/integrations/integration/systemmonitor", missingTooltip: this._t("labels.systemMonitorUnavailable") },
-				)).join("")}</div>
+				)).join("")}${this._forkLoadGraphTile() /* FORK */}</div>
 				<div class="system-info-grid">
 					${this._optionalIntegrationTile("mdi:ip-network", `${this._t("labels.ipv4")}${this._networkInterface() ? ` (${this._escape(this._networkInterface())})` : ""}`, this._formatEntity(this._entities.ipv4, { raw: true }), this._entities.ipv4, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
 					${this._optionalIntegrationTile("mdi:clock-outline", this._t("labels.uptime"), this._formatUptime(this._entities.uptime), this._entities.uptime, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
@@ -2601,6 +2601,7 @@ class HaServerHealthCard extends HTMLElement {
 		const entityIds = [...new Set([
 			this._entities.cpu, this._entities.memory, this._entities.disk, this._entities.database,
 			this._entities.coreCpu, this._entities.coreMemory, ...networkEntityIds,
+			this._config?.load_graph_entity, // FORK
 		].filter((id) => this._isValidEntityId(id)))];
 		if (!entityIds.length) return;
 		const key = entityIds.join("|");
@@ -4458,6 +4459,9 @@ const FORK_METHODS = {
 			temperature: fr ? "Température" : "Temperature",
 			load: fr ? "Charge moyenne" : "Load average",
 			fan: fr ? "Ventilateur" : "Fan",
+			load1: fr ? "Charge 1 min" : "Load 1 min",
+			availability: fr ? "Disponibilité du serveur" : "Server availability",
+			offline: fr ? "Hors ligne" : "Offline",
 		}[key];
 	},
 
@@ -4468,6 +4472,7 @@ const FORK_METHODS = {
 	_forkFormatState(entityId, decimals) {
 		const state = this._state(entityId);
 		if (!state) return this._t("common.notAvailable");
+		if (["unknown", "unavailable"].includes(state.state)) return this._formatEntity(entityId);
 		if (!Number.isFinite(Number.parseFloat(state.state)) && typeof this._hass?.formatEntityState === "function") {
 			return this._hass.formatEntityState(state);
 		}
@@ -4496,7 +4501,34 @@ const FORK_METHODS = {
 		}).join("");
 	},
 
+	_forkLoadGraphTile() {
+		const entityId = this._config?.load_graph_entity;
+		if (!entityId) return "";
+		return this._miniGraphTile("mdi:gauge", this._forkLabel("load1"), entityId, { tone: "orange", decimals: 2 });
+	},
+
+	/* Availability: a manual-mode server that stops reporting is critical */
+	_forkOffline() {
+		const isDown = (entityId) => {
+			const state = this._state(entityId);
+			return !state || ["unknown", "unavailable"].includes(state.state);
+		};
+		const availability = this._config?.availability_entity;
+		if (availability) {
+			const state = this._state(availability);
+			if (!state || ["unknown", "unavailable"].includes(state.state)) return true;
+			return ["off", "offline", "not_home", "disconnected", "false", "down"].includes(String(state.state).toLowerCase());
+		}
+		const watched = [this._config?.cpu_entity, this._config?.memory_entity].filter(Boolean);
+		return watched.length > 0 && watched.every(isDown);
+	},
+
 	_forkFilterHealthIssues(issues) {
+		if (this._forkManual() && this._forkOffline()) {
+			const availability = this._config?.availability_entity;
+			const value = availability ? this._forkFormatState(availability, 0) : this._forkLabel("offline");
+			return [{ metric: "availability", section: "system", level: "critical", label: this._forkLabel("availability"), value }];
+		}
 		if (this._forkManual()) return issues.filter((issue) => FORK_MANUAL_HEALTH_METRICS.includes(issue.metric));
 		if (this._forkUpdatesFiltered()) return issues.filter((issue) => !["haCoreUpdate", "haOsUpdate"].includes(issue.metric));
 		return issues;
