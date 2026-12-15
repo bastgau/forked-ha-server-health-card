@@ -25,6 +25,7 @@ grep -n "// FORK" dist/ha-server-health-card.js
 | `updates_entities` | list of entity ids | Additional `update.*` entities. |
 | `updates_platforms` | list of integrations | Only keep `update.*` entities of these integrations (e.g. `[marketplace, hassio]` for a Home Assistant–only card). The Core update binary sensor is always kept. |
 | `show_host` | boolean (default `true`) | `false`: hide the host group of the System section (System Monitor CPU, memory, disk, IPv4, uptime). The section summary then shows Home Assistant Core CPU and memory, and host CPU/memory/disk health checks are disabled. |
+| `storage_key` | string | Identifier under which folded sections and the health panel state are saved. By default it is derived from the configured entities (`cpu_entity`, `memory_entity`, `core_cpu_entity`, …), so several cards on the same view no longer share their folded sections. Set it when two cards use the same entities. |
 | `temperature_entity` | entity id | Temperature tile with a 24 h graph, next to CPU and memory. |
 | `load_average_entities` | list of 1–3 entity ids | One 24 h graph tile per load average (1, 5 and 15 min). |
 | `fan_entity` | entity id | Fan tile (`switch`, `fan` or rpm sensor); non-numeric states use Home Assistant's translation. |

@@ -3299,7 +3299,7 @@ class HaServerHealthCard extends HTMLElement {
 			.replace(/[^a-z0-9/_-]+/g, "-")
 			.replace(/^\/+|\/+$/g, "") || "default";
 		const cards = [...document.querySelectorAll("ha-server-health-card")];
-		const cardIndex = Math.max(0, cards.indexOf(this));
+		const cardIndex = this._forkCardIdentity() ?? Math.max(0, cards.indexOf(this)); // FORK: one key per card
 		return `ha-server-health-card:collapsed-sections:${viewPath}:${cardIndex}`;
 	}
 
@@ -4346,10 +4346,13 @@ class HaServerHealthCardEditor extends HTMLElement {
 /*                            (summary and health then use HA Core)       */
 /*    updates_platforms:      only keep update.* entities of these        */
 /*                            integrations (e.g. marketplace, hassio)     */
+/*    storage_key:            id under which folded sections are saved    */
+/*                            (default: derived from configured entities) */
 /* ---------------------------------------------------------------------- */
 const FORK_HA_ONLY_SECTIONS = ["home-assistant", "database", "containers-apps", "backups"];
 const FORK_MANUAL_HEALTH_METRICS = ["cpu", "memory", "disk", "updates"];
 const FORK_HOST_HEALTH_METRICS = ["cpu", "memory", "disk", "diskLifetime"];
+const FORK_IDENTITY_KEYS = ["cpu_entity", "memory_entity", "core_cpu_entity", "core_memory_entity", "availability_entity", "network_in_entity", "uptime_entity"];
 const FORK_PLATFORM_ICONS = { cup_component: "mdi:docker", portainer: "mdi:docker", system_bridge: "mdi:desktop-tower-monitor" };
 
 const FORK_METHODS = {
@@ -4380,6 +4383,20 @@ const FORK_METHODS = {
 		if (id === "storage") return Object.keys(this._forkStorageDisks()).length > 0;
 		if (id === "updates") return this._forkUpdatesFiltered();
 		return true;
+	},
+
+	/* Folded sections --------------------------------------------------- */
+	/* The original key uses the card's index in document.querySelectorAll, */
+	/* which does not pierce Lovelace's shadow DOM: every card gets index 0 */
+	/* and shares its folded sections. Returns null to keep that key.      */
+	_forkCardIdentity() {
+		const c = this._config || {};
+		if (c.storage_key) return String(c.storage_key).toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+		const parts = FORK_IDENTITY_KEYS.map((key) => c[key] || "");
+		if (!parts.some(Boolean)) return null;
+		let hash = 0;
+		for (const char of parts.join("|")) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+		return `id-${(hash >>> 0).toString(36)}`;
 	},
 
 	/* Host ------------------------------------------------------------- */
