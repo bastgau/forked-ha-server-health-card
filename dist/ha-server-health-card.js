@@ -2779,7 +2779,7 @@ class HaServerHealthCard extends HTMLElement {
 		const percent = Number.isFinite(percentState)
 			? percentState
 			: Number.isFinite(used) && Number.isFinite(total) && total > 0 ? used / total * 100 : null;
-		return { used, free, total, percent };
+		return this._forkDiskUsage(disk, { used, free, total, percent }); // FORK: fixed volume size
 	}
 
 	_formatStorageDetail(usage) {
@@ -4392,9 +4392,31 @@ const FORK_METHODS = {
 			if (!percent && !used && !free) continue;
 			const reference = percent || used || free;
 			const name = String(entry.name || this._state(reference)?.attributes?.friendly_name || reference);
-			disks[name] = { disk_use_percent: percent, disk_use: used, disk_free: free };
+			disks[name] = { disk_use_percent: percent, disk_use: used, disk_free: free, size_bytes: this._forkParseSize(entry.size) };
 		}
 		return disks;
+	},
+
+	_forkParseSize(size) {
+		if (size == null || size === "") return null;
+		const match = String(size).trim().match(/^([\d.,]+)\s*([KMGTP])?(i?B)?$/i);
+		if (!match) return null;
+		const value = Number.parseFloat(match[1].replace(",", "."));
+		const power = "BKMGTP".indexOf((match[2] || "G").toUpperCase());
+		const decimal = match[3] && match[3].toLowerCase() === "b" && match[3] !== "iB";
+		return Number.isFinite(value) && value > 0 ? value * (decimal ? 1000 : 1024) ** power : null;
+	},
+
+	_forkDiskUsage(disk, usage) {
+		const total = disk?.size_bytes;
+		if (!Number.isFinite(total)) return usage;
+		let { used, free, percent } = usage;
+		if (!Number.isFinite(used) && Number.isFinite(free)) used = total - free;
+		if (!Number.isFinite(used) && Number.isFinite(percent)) used = total * percent / 100;
+		if (!Number.isFinite(used)) return usage;
+		if (!Number.isFinite(free)) free = Math.max(0, total - used);
+		if (!Number.isFinite(percent)) percent = used / total * 100;
+		return { used, free, total, percent };
 	},
 
 	_forkStorageSignature() {

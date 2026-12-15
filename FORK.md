@@ -20,7 +20,7 @@ grep -n "// FORK" dist/ha-server-health-card.js
 |---|---|---|
 | `auto_discovery` | boolean (default `true`) | `false`: only the configured `*_entity` overrides are used. Home Assistant–only sections (Home Assistant, Database, Containers & Apps, Backups) and health checks are disabled. Anything not provided is not displayed (tiles and sections). |
 | `icon` | string | Header icon (default `mdi:home-assistant`). |
-| `storage_entities` | list | Volumes shown in the Storage section. Each item is either an entity id (percentage sensor) or `{ entity, name, used_entity, free_entity }`. Also usable with `auto_discovery: true` to replace the System Monitor disks. |
+| `storage_entities` | list | Volumes shown in the Storage section. Each item is either an entity id (percentage sensor) or `{ entity, name, used_entity, free_entity, size }`. `size` is the fixed volume size (`452G` as printed by `df -h`, `452 GiB` or `476 GB`): used and free space are computed from the percentage when the integration only reports a percentage (e.g. System Bridge). Also usable with `auto_discovery: true` to replace the System Monitor disks. |
 | `updates_devices` | list of device ids | Every `update.*` entity of these devices is shown, grouped by device. Dynamic: new entities (e.g. a new image detected by Cup) appear automatically. |
 | `updates_entities` | list of entity ids | Additional `update.*` entities. |
 | `temperature_entity` | entity id | Temperature tile with a 24 h graph, next to CPU and memory. |
