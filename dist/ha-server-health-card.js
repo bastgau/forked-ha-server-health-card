@@ -2212,6 +2212,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_formatNetworkEntityRate(entityId, manual = false) {
+		if (this._config?.network_kilobytes === true) manual = false; // FORK
 		if (!manual) return this._formatNetworkRate(entityId);
 		return this._formatEntity(entityId, { decimals: 2 });
 	}
@@ -2884,8 +2885,8 @@ class HaServerHealthCard extends HTMLElement {
 				</div>
 			`).join("")
 			: `<div class="traffic-grid">
-				${this._miniGraphTile("mdi:download", this._networkTileLabel(this._t("labels.download"), this._entities.networkIn), this._entities.networkIn, { ...systemMonitorOptions, kilobytesPerSecond: !this._config?.network_in_entity, tone: "green" })}
-				${this._miniGraphTile("mdi:upload", this._networkTileLabel(this._t("labels.upload"), this._entities.networkOut), this._entities.networkOut, { ...systemMonitorOptions, kilobytesPerSecond: !this._config?.network_out_entity, tone: "blue" })}
+				${this._miniGraphTile("mdi:download", this._networkTileLabel(this._t("labels.download"), this._entities.networkIn), this._entities.networkIn, { ...systemMonitorOptions, kilobytesPerSecond: this._forkKilobytes("network_in_entity") /* FORK */, tone: "green" })}
+				${this._miniGraphTile("mdi:upload", this._networkTileLabel(this._t("labels.upload"), this._entities.networkOut), this._entities.networkOut, { ...systemMonitorOptions, kilobytesPerSecond: this._forkKilobytes("network_out_entity") /* FORK */, tone: "blue" })}
 			</div>`;
 		return this._renderSection("network", "mdi:lan", this._t("sections.network"), `<div class="network-interfaces">${rows}</div>`, this._sectionSummary("network"));
 	}
@@ -4530,7 +4531,25 @@ const FORK_METHODS = {
 		return this._forkOffline() !== this._forkRenderedOffline;
 	},
 
+	_forkKilobytes(key) {
+		return !this._config?.[key] || this._config?.network_kilobytes === true;
+	},
+
+	_forkRebootIssue() {
+		const entityId = this._config?.reboot_required_entity;
+		const state = this._state(entityId);
+		if (!state || !["on", "true", "yes"].includes(String(state.state).toLowerCase())) return null;
+		const fr = String(this._language() || "").toLowerCase().startsWith("fr");
+		return { metric: "rebootRequired", section: "system", level: "warning", label: fr ? "Redémarrage requis" : "Reboot required", value: fr ? "Oui" : "Yes" };
+	},
+
 	_forkFilterHealthIssues(issues) {
+		const reboot = this._forkRebootIssue();
+		const filtered = this._forkFilterHealthIssuesBase(issues);
+		return reboot && !(this._forkManual() && this._forkOffline()) ? [...filtered, reboot] : filtered;
+	},
+
+	_forkFilterHealthIssuesBase(issues) {
 		if (this._forkManual() && this._forkOffline()) {
 			const availability = this._config?.availability_entity;
 			const value = availability ? this._forkFormatState(availability, 0) : this._forkLabel("offline");
