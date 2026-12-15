@@ -1273,7 +1273,7 @@ class HaServerHealthCard extends HTMLElement {
 				});
 			}
 		}
-		return updates.sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(
+		return this._forkFilterUpdatePlatforms(updates) /* FORK */.sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(
 			b.attributes?.friendly_name || b.entity_id
 		));
 	}
@@ -2244,9 +2244,9 @@ class HaServerHealthCard extends HTMLElement {
 			return `<span class="section-summary" data-section-summary="${id}">${coreSummary}${this._summaryItem("OS", os, osState?.state === "on" ? "warning" : "")}</span>`;
 		}
 		if (id === "system") {
-			return `<span class="section-summary" data-section-summary="${id}">${[["CPU", "cpu"], [this._t("labels.memory"), "memory"], [this._t("labels.disk"), "disk"]].filter(([, key]) => !this._forkHideMissing(this._entities[key])) /* FORK */.map(([label, key]) => {
+			return `<span class="section-summary" data-section-summary="${id}">${this._forkSystemSummary([["CPU", "cpu"], [this._t("labels.memory"), "memory"], [this._t("labels.disk"), "disk"]]) /* FORK */.map(([label, key, metric = key /* FORK */]) => {
 				const value = this._numericState(this._entities[key]);
-				return this._summaryItem(label, Number.isFinite(value) ? `${Math.round(value)}%` : this._t("common.notAvailable"), this._metricHealthLevel(key, value));
+				return this._summaryItem(label, Number.isFinite(value) ? `${Math.round(value)}%` : this._t("common.notAvailable"), this._metricHealthLevel(metric, value));
 			}).join("")}</span>`;
 		}
 		if (id === "network") {
@@ -2489,7 +2489,7 @@ class HaServerHealthCard extends HTMLElement {
 			[this._entities.coreCpu || core?.cpuEntity, "mdi:cpu-64-bit", this._t("labels.cpu"), "blue", Boolean(this._entities.coreCpu)],
 			[this._entities.coreMemory || core?.ramEntity, "mdi:memory", this._t("labels.memory"), "purple", Boolean(this._entities.coreMemory)],
 		].filter(([entityId]) => entityId && this._state(entityId));
-		const hostGroup = `
+		const hostGroup = this._forkHideHost() ? "" /* FORK */ : `
 			<div class="system-metric-group">
 				<div class="instance-group-title">${this._escape(this._t("labels.host"))}</div>
 				<div class="resource-grid">${hostMetrics.map(([key, icon, label, tone]) => this._miniGraphTile(
@@ -4342,9 +4342,14 @@ class HaServerHealthCardEditor extends HTMLElement {
 /*    updates_devices:        device ids whose update.* entities are      */
 /*                            shown (dynamic: Cup, System Bridge, ...)    */
 /*    updates_entities:       extra update.* entities                     */
+/*    show_host: false        hide the host group of the System section   */
+/*                            (summary and health then use HA Core)       */
+/*    updates_platforms:      only keep update.* entities of these        */
+/*                            integrations (e.g. marketplace, hassio)     */
 /* ---------------------------------------------------------------------- */
 const FORK_HA_ONLY_SECTIONS = ["home-assistant", "database", "containers-apps", "backups"];
 const FORK_MANUAL_HEALTH_METRICS = ["cpu", "memory", "disk", "updates"];
+const FORK_HOST_HEALTH_METRICS = ["cpu", "memory", "disk", "diskLifetime"];
 const FORK_PLATFORM_ICONS = { cup_component: "mdi:docker", portainer: "mdi:docker", system_bridge: "mdi:desktop-tower-monitor" };
 
 const FORK_METHODS = {
@@ -4375,6 +4380,18 @@ const FORK_METHODS = {
 		if (id === "storage") return Object.keys(this._forkStorageDisks()).length > 0;
 		if (id === "updates") return this._forkUpdatesFiltered();
 		return true;
+	},
+
+	/* Host ------------------------------------------------------------- */
+	_forkHideHost() {
+		return this._config?.show_host === false;
+	},
+
+	_forkSystemSummary(items) {
+		if (this._forkHideHost()) {
+			return [["CPU", "coreCpu", "cpu"], [this._t("labels.memory"), "coreMemory", "memory"]].filter(([, key]) => this._entities[key]);
+		}
+		return items.filter(([, key]) => !this._forkHideMissing(this._entities[key]));
 	},
 
 	/* Storage ----------------------------------------------------------- */
@@ -4435,6 +4452,13 @@ const FORK_METHODS = {
 	_forkDeviceName(deviceId) {
 		const device = this._deviceRegistry.find((item) => item.id === deviceId) || this._hass?.devices?.[deviceId];
 		return device ? String(device.name_by_user || device.name || deviceId) : "";
+	},
+
+	_forkFilterUpdatePlatforms(updates) {
+		const platforms = this._forkList("updates_platforms").map((item) => String(item).toLowerCase());
+		if (!platforms.length) return updates;
+		return updates.filter((state) => !state.entity_id.startsWith("update.")
+			|| platforms.includes(String(this._forkRegistryEntry(state.entity_id)?.platform || "").toLowerCase()));
 	},
 
 	/* Returns null to keep the original behaviour. */
@@ -4572,6 +4596,7 @@ const FORK_METHODS = {
 	},
 
 	_forkFilterHealthIssuesBase(issues) {
+		if (this._forkHideHost()) issues = issues.filter((issue) => !FORK_HOST_HEALTH_METRICS.includes(issue.metric));
 		if (this._forkManual() && this._forkOffline()) {
 			const availability = this._config?.availability_entity;
 			const value = availability ? this._forkFormatState(availability, 0) : this._forkLabel("offline");
