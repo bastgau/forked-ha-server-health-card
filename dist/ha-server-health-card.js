@@ -6,7 +6,7 @@
  * License: MIT
  */
 
-const CARD_VERSION = "2026.12.5";
+const CARD_VERSION = "2026.12.5-forked"; // FORK
 
 /* ---------------------------------------------------------------------- */
 /*  Languages                                                             */
@@ -979,6 +979,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_sectionVisible(id) {
+		if (!this._forkSectionAvailable(id)) return false; // FORK: hide sections without data in manual mode
 		const keys = {
 			"home-assistant": "show_home_assistant", system: "show_system", network: "show_network",
 			storage: "show_storage", database: "show_database", "containers-apps": "show_containers_apps", updates: "show_updates", backups: "show_backups",
@@ -1041,6 +1042,7 @@ class HaServerHealthCard extends HTMLElement {
 		const registry = this._entityRegistry.length ? this._entityRegistry : Object.values(this._hass?.entities || {});
 		const states = this._hass?.states;
 		if (!states) return {};
+		if (this._forkManual()) return { networks: {}, disks: {} }; // FORK: no auto-discovery
 		const registrySource = this._entityRegistry.length ? this._entityRegistry : this._hass?.entities;
 		if (this._discoveryRegistry === registrySource && this._discoveryResult && (this._entityRegistry.length || this._discoveryStates === states)) return this._discoveryResult;
 		const result = { networks: {}, disks: {} };
@@ -1242,6 +1244,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_availableUpdates() {
+		const forkUpdates = this._forkAvailableUpdates(); if (forkUpdates) return forkUpdates; // FORK: updates filtered by device/entity
 		if (!this._hass?.states) return [];
 		const updates = Object.values(this._hass.states).filter((state) =>
 			state.entity_id.startsWith("update.") && state.state === "on"
@@ -1270,7 +1273,7 @@ class HaServerHealthCard extends HTMLElement {
 				});
 			}
 		}
-		return updates.sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(
+		return this._forkFilterUpdatePlatforms(updates) /* FORK */.sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(
 			b.attributes?.friendly_name || b.entity_id
 		));
 	}
@@ -1551,6 +1554,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	async _loadContainersApps() {
+		if (this._forkManual()) return; // FORK: HA only
 		if (this._containersAppsLoadPromise) return this._containersAppsLoadPromise;
 		this._containersAppsLoadPromise = (async () => {
 			if (!this._hass?.callWS || this._hass?.user?.is_admin !== true || this._config?.show_containers_apps === false) return;
@@ -1732,6 +1736,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	async _loadRecorderInfo() {
+		if (this._forkManual()) return; // FORK: HA only
 		if (!this._hass?.callWS || this._recorderInfo.loading) return;
 		if (this._recorderInfo.loadedAt && Date.now() - this._recorderInfo.loadedAt < 300000) return;
 		this._recorderInfo = { ...this._recorderInfo, loading: true };
@@ -1787,6 +1792,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	async _loadBackupManager() {
+		if (this._forkManual()) return; // FORK: HA only
 		if (!this._hass?.callWS || this._backupManager.loading) return;
 		if (this._hass?.user?.is_admin !== true) {
 			if (this._backupManager.backups.length || this._backupManager.agents.length || this._backupManager.error) {
@@ -2033,7 +2039,7 @@ class HaServerHealthCard extends HTMLElement {
 		} else if (this._config?.health_check_backup !== false && backup.failed) {
 			issues.push({ metric: "backup", section: "backups", level: "warning", label: this._t("labels.backupStatus"), value: this._t("labels.backupFailed") });
 		}
-		return issues;
+		return this._forkFilterHealthIssues(issues); // FORK: drop HA-only checks
 	}
 
 	_health() {
@@ -2097,6 +2103,7 @@ class HaServerHealthCard extends HTMLElement {
 			[this._entities.ipv4, this._formatEntity(this._entities.ipv4, { raw: true })],
 			[this._entities.uptime, this._formatUptime(this._entities.uptime)],
 			[coreUptime, this._formatUptime(coreUptime)],
+			...this._forkSystemInfoValues(), // FORK
 		]);
 		this.shadowRoot.querySelectorAll("[data-info-entity]").forEach((element) => {
 			const next = values.get(element.dataset.infoEntity);
@@ -2128,7 +2135,7 @@ class HaServerHealthCard extends HTMLElement {
 		]);
 		if (id === "database") return JSON.stringify([this._stateSignature(e.database), this._databaseHistory7d.loadedAt, this._recorderInfo.loadedAt]);
 		if (id === "containers-apps") return JSON.stringify([this._containersApps.loadedAt,this._containerRecorderMetrics.loadedAt,...this._availableUpdates().map((state) => this._stateSignature(state.entity_id))]);
-		if (id === "storage") return JSON.stringify(Object.values(this._hass?.states || {}).filter((state) => /disk|swap/.test(state.entity_id)).map((state) => [state.entity_id, state.state, state.last_updated]));
+		if (id === "storage") return JSON.stringify([this._forkStorageSignature(), ...Object.values(this._hass?.states || {}).filter((state) => /disk|swap/.test(state.entity_id)).map((state) => [state.entity_id, state.state, state.last_updated])]); // FORK: storage_entities signature
 		if (id === "updates") return JSON.stringify([this._coreUpdateEntity(), ...this._availableUpdates().map((state) => this._stateSignature(state.entity_id))]);
 		if (id === "backups") return JSON.stringify([this._stateSignature(e.backupStatus), this._stateSignature(e.lastBackupSize), this._stateSignature(e.lastBackup), this._stateSignature(e.nextBackup), this._localePreferencesSignature(), this._backupManager.loadedAt]);
 		return "";
@@ -2172,6 +2179,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_refreshHero() {
+		if (this._forkOfflineChanged()) { this._render(); return; } // FORK: offline hides every section
 		const health = this._health();
 		const panel = this.shadowRoot.querySelector(".health-panel");
 		const shouldShow = this._healthStatusVisible(health);
@@ -2204,6 +2212,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_formatNetworkEntityRate(entityId, manual = false) {
+		if (this._config?.network_kilobytes === true) manual = false; // FORK
 		if (!manual) return this._formatNetworkRate(entityId);
 		return this._formatEntity(entityId, { decimals: 2 });
 	}
@@ -2235,9 +2244,9 @@ class HaServerHealthCard extends HTMLElement {
 			return `<span class="section-summary" data-section-summary="${id}">${coreSummary}${this._summaryItem("OS", os, osState?.state === "on" ? "warning" : "")}</span>`;
 		}
 		if (id === "system") {
-			return `<span class="section-summary" data-section-summary="${id}">${[["CPU", "cpu"], [this._t("labels.memory"), "memory"], [this._t("labels.disk"), "disk"]].map(([label, key]) => {
+			return `<span class="section-summary" data-section-summary="${id}">${this._forkSystemSummary([["CPU", "cpu"], [this._t("labels.memory"), "memory"], [this._t("labels.disk"), "disk"]]) /* FORK */.map(([label, key, metric = key /* FORK */]) => {
 				const value = this._numericState(this._entities[key]);
-				return this._summaryItem(label, Number.isFinite(value) ? `${Math.round(value)}%` : this._t("common.notAvailable"), this._metricHealthLevel(key, value));
+				return this._summaryItem(label, Number.isFinite(value) ? `${Math.round(value)}%` : this._t("common.notAvailable"), this._metricHealthLevel(metric, value));
 			}).join("")}</span>`;
 		}
 		if (id === "network") {
@@ -2322,7 +2331,7 @@ class HaServerHealthCard extends HTMLElement {
 				<div class="shell ${this._config.show_icon === false && this._config.show_header === false && !showHealthStatus ? "no-header-content" : ""}">
 					<header class="hero ${this._config.show_header === false ? "header-compact" : ""} ${this._config.show_icon === false && this._config.show_header === false ? "pill-only" : ""}">
 						<div class="hero-row ${this._config.show_icon === false ? "without-icon" : ""}">
-							${this._config.show_icon === false ? "" : `<div class="hero-icon"><ha-icon icon="mdi:home-assistant"></ha-icon></div>`}
+							${this._config.show_icon === false ? "" : `<div class="hero-icon"><ha-icon icon="${this._escape(this._config.icon || "mdi:home-assistant")}"></ha-icon></div>`}
 							${this._config.show_header === false ? "" : `<div class="hero-copy"><h2>${this._escape(title)}</h2><span>${this._escape(subtitle)}</span></div>`}
 						</div>
 					</header>
@@ -2480,15 +2489,16 @@ class HaServerHealthCard extends HTMLElement {
 			[this._entities.coreCpu || core?.cpuEntity, "mdi:cpu-64-bit", this._t("labels.cpu"), "blue", Boolean(this._entities.coreCpu)],
 			[this._entities.coreMemory || core?.ramEntity, "mdi:memory", this._t("labels.memory"), "purple", Boolean(this._entities.coreMemory)],
 		].filter(([entityId]) => entityId && this._state(entityId));
-		const hostGroup = `
+		const hostGroup = this._forkHideHost() ? "" /* FORK */ : `
 			<div class="system-metric-group">
 				<div class="instance-group-title">${this._escape(this._t("labels.host"))}</div>
 				<div class="resource-grid">${hostMetrics.map(([key, icon, label, tone]) => this._miniGraphTile(
 					icon, label, this._entities[key], { unit: "%", tone, decimals: 0, healthMetric: key, missingNavigate: "/config/integrations/integration/systemmonitor", missingTooltip: this._t("labels.systemMonitorUnavailable") },
-				)).join("")}</div>
+				)).join("")}${this._forkGraphTiles() /* FORK */}</div>
 				<div class="system-info-grid">
 					${this._optionalIntegrationTile("mdi:ip-network", `${this._t("labels.ipv4")}${this._networkInterface() ? ` (${this._escape(this._networkInterface())})` : ""}`, this._formatEntity(this._entities.ipv4, { raw: true }), this._entities.ipv4, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
 					${this._optionalIntegrationTile("mdi:clock-outline", this._t("labels.uptime"), this._formatUptime(this._entities.uptime), this._entities.uptime, "/config/integrations/integration/systemmonitor", this._t("labels.systemMonitorUnavailable"))}
+					${this._forkSystemInfoTiles() /* FORK */}
 				</div>
 			</div>`;
 		const coreUptimeEntity = this._coreUptimeEntity();
@@ -2528,6 +2538,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_optionalIntegrationTile(icon, label, value, entityId, path, tooltip) {
+		if (this._forkHideMissing(entityId)) return ""; // FORK: hide tiles without entity
 		const available = this._isValidEntityId(entityId) && this._state(entityId);
 		const interaction = available
 			? ` data-more-info="${this._escape(entityId)}"`
@@ -2592,6 +2603,7 @@ class HaServerHealthCard extends HTMLElement {
 		const entityIds = [...new Set([
 			this._entities.cpu, this._entities.memory, this._entities.disk, this._entities.database,
 			this._entities.coreCpu, this._entities.coreMemory, ...networkEntityIds,
+			...this._forkGraphEntities(), // FORK
 		].filter((id) => this._isValidEntityId(id)))];
 		if (!entityIds.length) return;
 		const key = entityIds.join("|");
@@ -2645,6 +2657,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_miniGraphTile(icon, label, entityId, options = {}) {
+		if (this._forkHideMissing(entityId)) return ""; // FORK: hide tiles without entity
 		const state = this._state(entityId);
 		const recorderSeries = options.recorderMetric
 			? (this._containerRecorderMetrics.series?.[entityId] || [])
@@ -2731,6 +2744,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_systemMonitorDisks() {
+		if (this._forkManual() || this._forkStorageConfigured()) return this._forkStorageDisks(); // FORK: storage_entities
 		const discovered = this._discoverEntitiesFromRegistry();
 		const disks = Object.fromEntries(
 			Object.entries(discovered.disks || {}).map(([mount, values]) => [mount, { ...values }])
@@ -2765,7 +2779,7 @@ class HaServerHealthCard extends HTMLElement {
 		const percent = Number.isFinite(percentState)
 			? percentState
 			: Number.isFinite(used) && Number.isFinite(total) && total > 0 ? used / total * 100 : null;
-		return { used, free, total, percent };
+		return this._forkDiskUsage(disk, { used, free, total, percent }); // FORK: fixed volume size
 	}
 
 	_formatStorageDetail(usage) {
@@ -2824,6 +2838,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_diskLifetime() {
+		if (this._forkManual()) return null; // FORK: Supervisor only
 		const registry = this._entityRegistry.length ? this._entityRegistry : Object.values(this._hass?.entities || {});
 		const candidates = registry.filter((entry) => entry?.platform === "hassio" && entry.translation_key === "disk_life_time" && entry.entity_id?.startsWith("sensor.") && entry.disabled_by == null && !entry.hidden);
 		if (candidates.length !== 1) return null;
@@ -2870,8 +2885,8 @@ class HaServerHealthCard extends HTMLElement {
 				</div>
 			`).join("")
 			: `<div class="traffic-grid">
-				${this._miniGraphTile("mdi:download", this._networkTileLabel(this._t("labels.download"), this._entities.networkIn), this._entities.networkIn, { ...systemMonitorOptions, kilobytesPerSecond: !this._config?.network_in_entity, tone: "green" })}
-				${this._miniGraphTile("mdi:upload", this._networkTileLabel(this._t("labels.upload"), this._entities.networkOut), this._entities.networkOut, { ...systemMonitorOptions, kilobytesPerSecond: !this._config?.network_out_entity, tone: "blue" })}
+				${this._miniGraphTile("mdi:download", this._networkTileLabel(this._t("labels.download"), this._entities.networkIn), this._entities.networkIn, { ...systemMonitorOptions, kilobytesPerSecond: this._forkKilobytes("network_in_entity") /* FORK */, tone: "green" })}
+				${this._miniGraphTile("mdi:upload", this._networkTileLabel(this._t("labels.upload"), this._entities.networkOut), this._entities.networkOut, { ...systemMonitorOptions, kilobytesPerSecond: this._forkKilobytes("network_out_entity") /* FORK */, tone: "blue" })}
 			</div>`;
 		return this._renderSection("network", "mdi:lan", this._t("sections.network"), `<div class="network-interfaces">${rows}</div>`, this._sectionSummary("network"));
 	}
@@ -2898,6 +2913,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_updateMetadata(state) {
+		if (this._forkUpdatesFiltered()) return this._forkUpdateMetadata(state); // FORK
 		if (state.core_version_binary) return { category: "home-assistant", icon: "mdi:home-assistant", label: this._t("labels.updateGroupHomeAssistant") };
 		const deviceClass = String(state.attributes?.device_class || "").toLowerCase();
 		const entityId = state.entity_id.toLowerCase();
@@ -2982,6 +2998,7 @@ class HaServerHealthCard extends HTMLElement {
 	}
 
 	_renderUpdates(updates) {
+		if (this._forkUpdatesFiltered()) return this._forkRenderUpdates(updates); // FORK: groups by device
 		const groups = [
 			["home-assistant", this._t("labels.updateGroupHomeAssistant")],
 			["marketplace", this._t("labels.updateGroupMarketplace")],
@@ -3282,7 +3299,7 @@ class HaServerHealthCard extends HTMLElement {
 			.replace(/[^a-z0-9/_-]+/g, "-")
 			.replace(/^\/+|\/+$/g, "") || "default";
 		const cards = [...document.querySelectorAll("ha-server-health-card")];
-		const cardIndex = Math.max(0, cards.indexOf(this));
+		const cardIndex = this._forkCardIdentity() ?? Math.max(0, cards.indexOf(this)); // FORK: one key per card
 		return `ha-server-health-card:collapsed-sections:${viewPath}:${cardIndex}`;
 	}
 
@@ -4307,6 +4324,308 @@ class HaServerHealthCardEditor extends HTMLElement {
 	_escape(value) { return escapeHtml(value);
 	}
 }
+
+/* ---------------------------------------------------------------------- */
+/*  FORK (bastgau/forked-ha-server-health-card)                           */
+/*  Monitoring of any server through explicit entity overrides.          */
+/*  All fork logic lives here; the original code only calls these        */
+/*  methods through one-line hooks tagged with "FORK:".                  */
+/*                                                                        */
+/*  Options:                                                              */
+/*    auto_discovery: false   only configured entities are used, HA-only  */
+/*                            sections and health checks are disabled,    */
+/*                            anything not provided is not displayed      */
+/*    icon: mdi:server        header icon                                 */
+/*    storage_entities:       list of volumes (percent sensor), either    */
+/*                            "sensor.x" or { entity, name,               */
+/*                            used_entity, free_entity }                  */
+/*    updates_devices:        device ids whose update.* entities are      */
+/*                            shown (dynamic: Cup, System Bridge, ...)    */
+/*    updates_entities:       extra update.* entities                     */
+/*    show_host: false        hide the host group of the System section   */
+/*                            (summary and health then use HA Core)       */
+/*    updates_platforms:      only keep update.* entities of these        */
+/*                            integrations (e.g. marketplace, hassio)     */
+/*    storage_key:            id under which folded sections are saved    */
+/*                            (default: derived from configured entities) */
+/* ---------------------------------------------------------------------- */
+const FORK_HA_ONLY_SECTIONS = ["home-assistant", "database", "containers-apps", "backups"];
+const FORK_MANUAL_HEALTH_METRICS = ["cpu", "memory", "disk", "updates"];
+const FORK_HOST_HEALTH_METRICS = ["cpu", "memory", "disk", "diskLifetime"];
+const FORK_IDENTITY_KEYS = ["cpu_entity", "memory_entity", "core_cpu_entity", "core_memory_entity", "availability_entity", "network_in_entity", "uptime_entity"];
+const FORK_PLATFORM_ICONS = { cup_component: "mdi:docker", portainer: "mdi:docker", system_bridge: "mdi:desktop-tower-monitor" };
+
+const FORK_METHODS = {
+	_forkManual() {
+		return this._config?.auto_discovery === false;
+	},
+
+	_forkList(key) {
+		const value = this._config?.[key];
+		return Array.isArray(value) ? value : value ? [value] : [];
+	},
+
+	_forkHideMissing(entityId) {
+		return this._forkManual() && !entityId;
+	},
+
+	/* Sections ---------------------------------------------------------- */
+	_forkSectionAvailable(id) {
+		if (!this._forkManual()) return true;
+		if (FORK_HA_ONLY_SECTIONS.includes(id)) return false;
+		const offline = this._forkOffline();
+		if (offline !== this._forkRenderedOffline) this._healthDetailsOpen = offline; // show the alert unfolded while offline
+		this._forkRenderedOffline = offline;
+		if (offline) return false;
+		const e = this._entities || {};
+		if (id === "system") return Boolean(e.cpu || e.memory || e.disk || e.ipv4 || e.uptime || e.coreCpu || e.coreMemory || e.coreUptime);
+		if (id === "network") return Boolean(e.networkIn || e.networkOut);
+		if (id === "storage") return Object.keys(this._forkStorageDisks()).length > 0;
+		if (id === "updates") return this._forkUpdatesFiltered();
+		return true;
+	},
+
+	/* Folded sections --------------------------------------------------- */
+	/* The original key uses the card's index in document.querySelectorAll, */
+	/* which does not pierce Lovelace's shadow DOM: every card gets index 0 */
+	/* and shares its folded sections. Returns null to keep that key.      */
+	_forkCardIdentity() {
+		const c = this._config || {};
+		if (c.storage_key) return String(c.storage_key).toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+		const parts = FORK_IDENTITY_KEYS.map((key) => c[key] || "");
+		if (!parts.some(Boolean)) return null;
+		let hash = 0;
+		for (const char of parts.join("|")) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+		return `id-${(hash >>> 0).toString(36)}`;
+	},
+
+	/* Host ------------------------------------------------------------- */
+	_forkHideHost() {
+		return this._config?.show_host === false;
+	},
+
+	_forkSystemSummary(items) {
+		if (this._forkHideHost()) {
+			return [["CPU", "coreCpu", "cpu"], [this._t("labels.memory"), "coreMemory", "memory"]].filter(([, key]) => this._entities[key]);
+		}
+		return items.filter(([, key]) => !this._forkHideMissing(this._entities[key]));
+	},
+
+	/* Storage ----------------------------------------------------------- */
+	_forkStorageConfigured() {
+		return this._forkList("storage_entities").length > 0;
+	},
+
+	_forkStorageDisks() {
+		const disks = {};
+		for (const item of this._forkList("storage_entities")) {
+			const entry = typeof item === "string" ? { entity: item } : item || {};
+			const percent = this._isValidEntityId(entry.entity) ? entry.entity : null;
+			const used = this._isValidEntityId(entry.used_entity) ? entry.used_entity : null;
+			const free = this._isValidEntityId(entry.free_entity) ? entry.free_entity : null;
+			if (!percent && !used && !free) continue;
+			const reference = percent || used || free;
+			const name = String(entry.name || this._state(reference)?.attributes?.friendly_name || reference);
+			disks[name] = { disk_use_percent: percent, disk_use: used, disk_free: free, size_bytes: this._forkParseSize(entry.size) };
+		}
+		return disks;
+	},
+
+	_forkParseSize(size) {
+		if (size == null || size === "") return null;
+		const match = String(size).trim().match(/^([\d.,]+)\s*([KMGTP])?(i?B)?$/i);
+		if (!match) return null;
+		const value = Number.parseFloat(match[1].replace(",", "."));
+		const power = "BKMGTP".indexOf((match[2] || "G").toUpperCase());
+		const decimal = match[3] && match[3].toLowerCase() === "b" && match[3] !== "iB";
+		return Number.isFinite(value) && value > 0 ? value * (decimal ? 1000 : 1024) ** power : null;
+	},
+
+	_forkDiskUsage(disk, usage) {
+		const total = disk?.size_bytes;
+		if (!Number.isFinite(total)) return usage;
+		let { used, free, percent } = usage;
+		if (!Number.isFinite(used) && Number.isFinite(free)) used = total - free;
+		if (!Number.isFinite(used) && Number.isFinite(percent)) used = total * percent / 100;
+		if (!Number.isFinite(used)) return usage;
+		if (!Number.isFinite(free)) free = Math.max(0, total - used);
+		if (!Number.isFinite(percent)) percent = used / total * 100;
+		return { used, free, total, percent };
+	},
+
+	_forkStorageSignature() {
+		return Object.values(this._forkStorageDisks()).flatMap((disk) => [disk.disk_use_percent, disk.disk_use, disk.disk_free].map((id) => this._stateSignature(id)));
+	},
+
+	/* Updates ----------------------------------------------------------- */
+	_forkUpdatesFiltered() {
+		return this._forkList("updates_devices").length > 0 || this._forkList("updates_entities").length > 0;
+	},
+
+	_forkRegistryEntry(entityId) {
+		return this._entityRegistry.find((entry) => entry.entity_id === entityId) || this._hass?.entities?.[entityId] || null;
+	},
+
+	_forkDeviceName(deviceId) {
+		const device = this._deviceRegistry.find((item) => item.id === deviceId) || this._hass?.devices?.[deviceId];
+		return device ? String(device.name_by_user || device.name || deviceId) : "";
+	},
+
+	_forkFilterUpdatePlatforms(updates) {
+		const platforms = this._forkList("updates_platforms").map((item) => String(item).toLowerCase());
+		if (!platforms.length) return updates;
+		return updates.filter((state) => !state.entity_id.startsWith("update.")
+			|| platforms.includes(String(this._forkRegistryEntry(state.entity_id)?.platform || "").toLowerCase()));
+	},
+
+	/* Returns null to keep the original behaviour. */
+	_forkAvailableUpdates() {
+		if (!this._forkUpdatesFiltered()) return this._forkManual() ? [] : null;
+		if (!this._hass?.states) return [];
+		const devices = new Set(this._forkList("updates_devices").map(String));
+		const entities = new Set(this._forkList("updates_entities").map(String));
+		return Object.values(this._hass.states)
+			.filter((state) => state.entity_id.startsWith("update.") && state.state === "on")
+			.filter((state) => entities.has(state.entity_id) || devices.has(String(this._forkRegistryEntry(state.entity_id)?.device_id || "")))
+			.sort((a, b) => (a.attributes?.title || a.entity_id).localeCompare(b.attributes?.title || b.entity_id));
+	},
+
+	_forkUpdateMetadata(state) {
+		const entry = this._forkRegistryEntry(state.entity_id);
+		const platform = String(entry?.platform || "").toLowerCase();
+		if (platform === "cup_component" || platform === "portainer") return { category: "apps", icon: "mdi:docker", label: this._t("labels.container") };
+		if (String(state.attributes?.device_class || "").toLowerCase() === "firmware") return { category: "firmware", icon: "mdi:chip", label: this._t("labels.updateTypeFirmware") };
+		return { category: "others", icon: FORK_PLATFORM_ICONS[platform] || "mdi:package-up", label: this._t("labels.updateTypeApplication") };
+	},
+
+	_forkRenderUpdates(updates) {
+		const order = this._forkList("updates_devices").map(String);
+		const groups = new Map();
+		for (const state of updates) {
+			const entry = this._forkRegistryEntry(state.entity_id);
+			const deviceId = order.includes(String(entry?.device_id || "")) ? String(entry.device_id) : "";
+			if (!groups.has(deviceId)) groups.set(deviceId, []);
+			// Prefer the entity's own name (e.g. "linkace/linkace:latest") over the device-prefixed friendly name.
+			const title = state.attributes?.title || entry?.original_name;
+			groups.get(deviceId).push(title ? { ...state, attributes: { ...state.attributes, title } } : state);
+		}
+		const keys = [...groups.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : order.indexOf(a) - order.indexOf(b)));
+		const rows = updates.length ? keys.map((deviceId) => {
+			const items = groups.get(deviceId);
+			const label = deviceId ? this._forkDeviceName(deviceId) || this._t("labels.updateGroupOthers") : this._t("labels.updateGroupOthers");
+			return `<section class="update-group others"><div class="update-group-head"><strong>${this._escape(label)}</strong><span>${items.length}</span></div><div class="update-group-list">${items.map((state) => this._renderUpdateRow(state)).join("")}</div></section>`;
+		}).join("") : `<div class="empty"><ha-icon icon="mdi:check-circle"></ha-icon>${this._t("card.updatesUpToDate")}</div>`;
+		const updateLevel = this._healthLevelFor("updates", updates.length);
+		const badge = updates.length ? `<b class="badge update-badge ${updateLevel || "healthy"}">${updates.length} ${this._t("labels.available")}</b>` : "";
+		return this._renderSection("updates", "mdi:package-up", this._t("sections.updates"), `<div class="updates subsection-panel">${rows}</div>`, badge);
+	},
+
+	/* Health ------------------------------------------------------------ */
+	/* System tiles: temperature and load average graphs, fan info ---- */
+	_forkLabel(key) {
+		const fr = String(this._language() || "").toLowerCase().startsWith("fr");
+		return {
+			temperature: fr ? "Température" : "Temperature",
+			load: fr ? "Charge" : "Load",
+			fan: fr ? "Ventilateur" : "Fan",
+			availability: fr ? "Disponibilité du serveur" : "Server availability",
+			offline: fr ? "Hors ligne" : "Offline",
+		}[key];
+	},
+
+	_forkLoadEntities() {
+		return this._forkList("load_average_entities").slice(0, 3);
+	},
+
+	_forkGraphEntities() {
+		return [this._config?.temperature_entity, ...this._forkLoadEntities()].filter(Boolean);
+	},
+
+	_forkFormatState(entityId, decimals) {
+		const state = this._state(entityId);
+		if (!state) return this._t("common.notAvailable");
+		if (["unknown", "unavailable"].includes(state.state)) return this._formatEntity(entityId);
+		if (!Number.isFinite(Number.parseFloat(state.state)) && typeof this._hass?.formatEntityState === "function") {
+			return this._hass.formatEntityState(state);
+		}
+		return this._formatEntity(entityId, { decimals });
+	},
+
+	_forkGraphTiles() {
+		const tiles = [];
+		const temperature = this._config?.temperature_entity;
+		if (temperature) tiles.push(this._miniGraphTile("mdi:thermometer", this._forkLabel("temperature"), temperature, { tone: "orange", decimals: 0 }));
+		const loads = this._forkLoadEntities();
+		const periods = ["1 min", "5 min", "15 min"];
+		loads.forEach((entityId, index) => {
+			const label = loads.length > 1 ? `${this._forkLabel("load")} ${periods[index]}` : this._forkLabel("load");
+			tiles.push(this._miniGraphTile("mdi:gauge", label, entityId, { tone: "green", decimals: 2 }));
+		});
+		return tiles.join("");
+	},
+
+	_forkSystemInfoValues() {
+		const fan = this._config?.fan_entity;
+		return fan ? [[fan, this._forkFormatState(fan, 0)]] : [];
+	},
+
+	_forkSystemInfoTiles() {
+		return this._forkSystemInfoValues().map(([entityId, value]) => this._optionalIntegrationTile("mdi:fan", this._forkLabel("fan"), value, entityId, "/config/entities", this._forkLabel("fan"))).join("");
+	},
+
+	/* Availability: a manual-mode server that stops reporting is critical */
+	_forkOffline() {
+		const isDown = (entityId) => {
+			const state = this._state(entityId);
+			return !state || ["unknown", "unavailable"].includes(state.state);
+		};
+		const availability = this._config?.availability_entity;
+		if (availability) {
+			const state = this._state(availability);
+			if (!state || ["unknown", "unavailable"].includes(state.state)) return true;
+			return ["off", "offline", "not_home", "disconnected", "false", "down"].includes(String(state.state).toLowerCase());
+		}
+		const watched = [this._config?.cpu_entity, this._config?.memory_entity].filter(Boolean);
+		return watched.length > 0 && watched.every(isDown);
+	},
+
+	_forkOfflineChanged() {
+		if (!this._forkManual() || this._forkRenderedOffline === undefined) return false;
+		return this._forkOffline() !== this._forkRenderedOffline;
+	},
+
+	_forkKilobytes(key) {
+		return !this._config?.[key] || this._config?.network_kilobytes === true;
+	},
+
+	_forkRebootIssue() {
+		const entityId = this._config?.reboot_required_entity;
+		const state = this._state(entityId);
+		if (!state || !["on", "true", "yes"].includes(String(state.state).toLowerCase())) return null;
+		const fr = String(this._language() || "").toLowerCase().startsWith("fr");
+		return { metric: "rebootRequired", section: "system", level: "warning", label: fr ? "Redémarrage requis" : "Reboot required", value: fr ? "Oui" : "Yes" };
+	},
+
+	_forkFilterHealthIssues(issues) {
+		const reboot = this._forkRebootIssue();
+		const filtered = this._forkFilterHealthIssuesBase(issues);
+		return reboot && !(this._forkManual() && this._forkOffline()) ? [...filtered, reboot] : filtered;
+	},
+
+	_forkFilterHealthIssuesBase(issues) {
+		if (this._forkHideHost()) issues = issues.filter((issue) => !FORK_HOST_HEALTH_METRICS.includes(issue.metric));
+		if (this._forkManual() && this._forkOffline()) {
+			const availability = this._config?.availability_entity;
+			const value = availability ? this._forkFormatState(availability, 0) : this._forkLabel("offline");
+			return [{ metric: "availability", section: "system", level: "critical", label: this._forkLabel("availability"), value }];
+		}
+		if (this._forkManual()) return issues.filter((issue) => FORK_MANUAL_HEALTH_METRICS.includes(issue.metric));
+		if (this._forkUpdatesFiltered()) return issues.filter((issue) => !["haCoreUpdate", "haOsUpdate"].includes(issue.metric));
+		return issues;
+	},
+};
+
+Object.assign(HaServerHealthCard.prototype, FORK_METHODS);
 
 /* ---------------------------------------------------------------------- */
 /*  Registration                                                          */
